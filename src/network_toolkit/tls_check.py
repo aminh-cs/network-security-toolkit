@@ -9,6 +9,12 @@ The result always says plainly whether verification passed.
 Certificate fields come from ``SSLSocket.getpeercert()``, the standard
 library's parsed view. That view has no serial number, fingerprint or
 signature algorithm, so this tool does not report them.
+
+Verification uses the certifi CA bundle rather than the platform store:
+some Python installs (notably Windows virtual environments) have no
+usable CA bundle of their own and reject every certificate with
+"unable to get local issuer certificate". Setting the ``SSL_CERT_FILE``
+environment variable still overrides the bundle, for private CAs.
 """
 
 import os
@@ -16,6 +22,8 @@ import socket
 import ssl
 import tempfile
 from datetime import datetime, timezone
+
+import certifi
 
 from .validation import validate_hostname, validate_port, validate_timeout
 
@@ -143,6 +151,20 @@ def _decode_der_certificate(der_cert: bytes) -> dict:
             pass
 
 
+def _verified_context() -> ssl.SSLContext:
+    """Build the verifying TLS context.
+
+    ``SSL_CERT_FILE``, when set, wins: ``create_default_context()``
+    honours it, which is how a private CA bundle is supplied. Otherwise
+    the certifi bundle is used, because the platform store is missing
+    or empty on some installs and verification would fail for every
+    certificate, valid or not.
+    """
+    if os.environ.get("SSL_CERT_FILE"):
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def _connect(hostname: str, port: int, timeout: float, context: ssl.SSLContext):
     """Open one TLS connection; return (protocol, cipher, cert dict)."""
     with socket.create_connection((hostname, port), timeout=timeout) as sock:
@@ -180,7 +202,7 @@ def check_tls(
     verification_error = None
     try:
         protocol, cipher, cert = _connect(
-            hostname, port, timeout, ssl.create_default_context()
+            hostname, port, timeout, _verified_context()
         )
     except ssl.SSLCertVerificationError as error:
         # Reconnect without verification purely to inspect and explain

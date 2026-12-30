@@ -2,8 +2,7 @@
 
 The standard library can only resolve a hostname to addresses
 (``socket.getaddrinfo``); it cannot ask for MX, TXT or NS records or show
-TTLs. That is why this module uses dnspython, the one runtime dependency
-of the toolkit.
+TTLs. That is why this module uses dnspython.
 
 Outcomes are split in two: a name that does not exist (NXDOMAIN), a
 resolver that never answers, and similar hard failures raise
@@ -145,8 +144,15 @@ def lookup_dns(
             records[record_type] = {"error": f"no {record_type} records"}
             continue
         except dns.exception.Timeout:
+            hint = (
+                ""
+                if use_tcp
+                else "; UDP DNS may be blocked on this network, "
+                "try TCP mode (--tcp, or --dns-tcp with diagnose)"
+            )
             raise DnsLookupError(
                 f"DNS query for {hostname} timed out after {timeout:g} seconds"
+                f"{hint}"
             ) from None
         except dns.resolver.NoNameservers:
             raise DnsLookupError(

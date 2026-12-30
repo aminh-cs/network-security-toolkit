@@ -155,3 +155,19 @@ def test_lookup_invalid_resolver_address(resolver_address):
     # No fake resolver: address parsing happens before any query is sent.
     with pytest.raises(ValueError):
         lookup_dns("example.com", resolver_address=resolver_address)
+
+
+def test_lookup_timeout_over_udp_hints_at_tcp_mode():
+    resolver = FakeResolver({"A": dns.exception.Timeout()})
+    with pytest.raises(DnsLookupError, match="--dns-tcp"):
+        lookup_dns("example.com", record_types=["A"], resolver=resolver)
+
+
+def test_lookup_timeout_over_tcp_has_no_tcp_hint():
+    resolver = FakeResolver({"A": dns.exception.Timeout()})
+    with pytest.raises(DnsLookupError) as excinfo:
+        lookup_dns(
+            "example.com", record_types=["A"], use_tcp=True, resolver=resolver
+        )
+
+    assert "--tcp" not in str(excinfo.value)

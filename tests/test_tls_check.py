@@ -11,6 +11,7 @@ import pytest
 
 from network_toolkit.tls_check import (
     TlsCheckError,
+    _verified_context,
     analyze_certificate,
     check_tls,
     hostname_matches,
@@ -179,3 +180,33 @@ def test_check_tls_connection_failures(side_effect, match):
 def test_check_tls_invalid_arguments(kwargs):
     with pytest.raises((TypeError, ValueError)):
         check_tls(**kwargs)
+
+
+def test_verified_context_uses_certifi_bundle(monkeypatch):
+    # Some installs (Windows venvs) have no usable platform CA store,
+    # so verification must use the certifi bundle explicitly.
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    with patch(
+        "network_toolkit.tls_check.certifi.where",
+        return_value="/path/to/cacert.pem",
+    ), patch(
+        "network_toolkit.tls_check.ssl.create_default_context"
+    ) as mock_context:
+        _verified_context()
+
+    mock_context.assert_called_once_with(cafile="/path/to/cacert.pem")
+
+
+def test_verified_context_respects_ssl_cert_file(monkeypatch):
+    # A user-supplied bundle (private CA) wins over certifi:
+    # create_default_context() honours SSL_CERT_FILE on its own.
+    monkeypatch.setenv("SSL_CERT_FILE", "/path/to/private-ca.pem")
+    with patch(
+        "network_toolkit.tls_check.certifi.where"
+    ) as mock_where, patch(
+        "network_toolkit.tls_check.ssl.create_default_context"
+    ) as mock_context:
+        _verified_context()
+
+    mock_context.assert_called_once_with()
+    mock_where.assert_not_called()

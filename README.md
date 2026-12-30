@@ -146,7 +146,7 @@ network-toolkit tls example.com
 network-toolkit tls mail.example.com --port 993
 ```
 
-The check connects with full certificate verification first. If verification fails, it reconnects without verification so the certificate can still be shown and the failure explained, and the output says plainly that verification failed. Warnings cover expired certificates, certificates expiring within 30 days, hostname mismatches, and self-signed certificates.
+The check connects with full certificate verification first. If verification fails, it reconnects without verification so the certificate can still be shown and the failure explained, and the output says plainly that verification failed. Warnings cover expired certificates, certificates expiring within 30 days, hostname mismatches, and self-signed certificates. Verification uses the certifi CA bundle, because some Python installs (Windows virtual environments especially) have no usable CA store of their own and would reject every certificate. Set `SSL_CERT_FILE` to use a different bundle, for example a private CA.
 
 Example output, captured against a local test server with a self-signed certificate:
 
@@ -215,7 +215,7 @@ python -m pip install -e ".[dev]"
 python -m pytest -v
 ```
 
-120 tests. None of them touch the network: the DNS resolver and the TLS connection are mocked, and certificate analysis is tested as a pure function with a pinned clock. They cover NXDOMAIN, DNS timeouts, expired and expiring certificates, hostname mismatches including wildcards, invalid timeouts such as `--timeout inf`, exit codes, and the JSON shape.
+124 tests. None of them touch the network: the DNS resolver and the TLS connection are mocked, and certificate analysis is tested as a pure function with a pinned clock. They cover NXDOMAIN, DNS timeouts, expired and expiring certificates, hostname mismatches including wildcards, invalid timeouts such as `--timeout inf`, exit codes, and the JSON shape.
 
 ## Project structure
 
@@ -244,6 +244,7 @@ network-security-toolkit/
 
 - DNS answers come from one resolver's point of view. There is no DNSSEC validation, and no reverse (PTR) lookups.
 - TLS revocation is not checked: no OCSP, no CRL. A revoked certificate that is otherwise valid will pass.
+- Verification trusts the certifi bundle (or `SSL_CERT_FILE` when set), not the operating system's store, so a CA installed only in the OS store will not be trusted here.
 - Certificate fields come from the standard library's parsed view, which has no serial number, fingerprint or signature algorithm, so the tool does not report them.
 - Self-signed detection is the subject-equals-issuer heuristic. It catches the common case, not every hand-rolled chain.
 - `check` makes one TCP connection attempt. It is a reachability probe, not a port scanner, and a single result says little about a filtered network.

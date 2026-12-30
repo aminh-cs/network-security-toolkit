@@ -7,7 +7,7 @@ name = "network-security-toolkit"
 version = "0.2.0"
 description = "Command-line network diagnostics: IP/subnet analysis, TCP connectivity, DNS lookups, and TLS certificate checks."
 requires-python = ">=3.11"
-dependencies = ["dnspython>=2.4"]
+dependencies = ["certifi>=2023.7.22", "dnspython>=2.4"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
