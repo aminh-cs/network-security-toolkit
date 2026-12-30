@@ -107,3 +107,114 @@ def test_check_invalid_port(capsys, monkeypatch):
     captured = capsys.readouterr()
 
     assert "port must be between 1 and 65535" in captured.err
+
+def test_ip_command_json(capsys):
+    import json
+
+    exit_code = main(["ip", "192.168.1.10", "--json"])
+
+    result = json.loads(capsys.readouterr().out)
+    assert exit_code == 0
+    assert result["address"] == "192.168.1.10"
+    assert result["scope"] == "private (RFC 1918)"
+
+
+def test_subnet_ipv6_broadcast_none(capsys):
+    exit_code = main(["subnet", "2001:db8::/64"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "broadcast: none" in captured.out
+
+
+def test_check_unreachable_exit_code(capsys):
+    with patch(
+        "network_toolkit.connectivity.socket.create_connection",
+        side_effect=ConnectionRefusedError,
+    ):
+        exit_code = main(["check", "127.0.0.1", "443"])
+
+    assert exit_code == 1
+    assert "reachable: False" in capsys.readouterr().out
+
+
+def test_check_infinite_timeout_is_usage_error(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        main(["check", "127.0.0.1", "443", "--timeout", "inf"])
+
+    assert excinfo.value.code == 2
+    assert "finite" in capsys.readouterr().err
+
+
+def test_dns_command(capsys):
+    fake_result = {
+        "hostname": "example.com",
+        "resolver": "system default",
+        "transport": "udp",
+        "records": {"A": {"ttl": 300, "values": ["192.0.2.10"]}},
+        "found": True,
+    }
+    with patch("network_toolkit.cli.lookup_dns", return_value=fake_result):
+        exit_code = main(["dns", "example.com", "--type", "A"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "192.0.2.10" in captured.out
+    assert "ttl: 300" in captured.out
+
+
+def test_dns_command_json_and_not_found(capsys):
+    import json
+
+    fake_result = {
+        "hostname": "example.com",
+        "resolver": "system default",
+        "transport": "udp",
+        "records": {"A": {"error": "no A records"}},
+        "found": False,
+    }
+    with patch("network_toolkit.cli.lookup_dns", return_value=fake_result):
+        exit_code = main(["dns", "example.com", "--json"])
+
+    assert exit_code == 1
+    assert json.loads(capsys.readouterr().out)["found"] is False
+
+
+def test_dns_command_nxdomain_error(capsys):
+    from network_toolkit.dns_lookup import DnsLookupError
+
+    with patch(
+        "network_toolkit.cli.lookup_dns",
+        side_effect=DnsLookupError("nope.example.com does not exist (NXDOMAIN)"),
+    ):
+        exit_code = main(["dns", "nope.example.com"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "NXDOMAIN" in captured.err
+
+
+def test_tls_command_ok_and_not_ok(capsys):
+    ok_result = {"host": "example.com", "port": 443, "ok": True, "warnings": []}
+    with patch("network_toolkit.cli.check_tls", return_value=ok_result):
+        assert main(["tls", "example.com"]) == 0
+    capsys.readouterr()
+
+    bad_result = {"host": "example.com", "port": 443, "ok": False,
+                  "warnings": ["certificate expired on 2026-12-01"]}
+    with patch("network_toolkit.cli.check_tls", return_value=bad_result):
+        assert main(["tls", "example.com"]) == 1
+    assert "expired" in capsys.readouterr().out
+
+
+def test_diagnose_command_exit_codes(capsys):
+    healthy = {"host": "example.com", "healthy": True, "problems": []}
+    with patch("network_toolkit.cli.diagnose_host", return_value=healthy):
+        assert main(["diagnose", "example.com"]) == 0
+    capsys.readouterr()
+
+    unhealthy = {"host": "example.com", "healthy": False,
+                 "problems": ["TCP: example.com:443 not reachable (timeout)"]}
+    with patch("network_toolkit.cli.diagnose_host", return_value=unhealthy):
+        assert main(["diagnose", "example.com"]) == 1
+    assert "not reachable" in capsys.readouterr().out

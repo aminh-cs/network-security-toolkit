@@ -1,4 +1,7 @@
 import socket
+import time
+
+from .validation import validate_port, validate_timeout
 
 
 def check_tcp_connectivity(
@@ -6,20 +9,20 @@ def check_tcp_connectivity(
     port: int,
     timeout: float = 3.0,
 ) -> dict:
-    """Check whether a TCP connection can be established."""
+    """Check whether a TCP connection can be established.
 
+    A failure is reported in the result (``reachable`` is False and
+    ``status`` says why) rather than raised, because "the port did not
+    answer" is a normal diagnostic outcome. Invalid arguments still
+    raise ``TypeError``/``ValueError``.
+    """
     if not isinstance(host, str) or not host.strip():
         raise ValueError("host must be a non-empty string")
+    host = host.strip()
+    port = validate_port(port)
+    timeout = validate_timeout(timeout)
 
-    if not isinstance(port, int) or isinstance(port, bool):
-        raise TypeError("port must be an integer")
-
-    if not 1 <= port <= 65535:
-        raise ValueError("port must be between 1 and 65535")
-
-    if timeout <= 0:
-        raise ValueError("timeout must be greater than 0")
-
+    started = time.monotonic()
     try:
         with socket.create_connection((host, port), timeout=timeout):
             return {
@@ -27,11 +30,14 @@ def check_tcp_connectivity(
                 "port": port,
                 "reachable": True,
                 "status": "connected",
+                "response_time_ms": round((time.monotonic() - started) * 1000, 1),
             }
     except socket.timeout:
         status = "timeout"
     except ConnectionRefusedError:
         status = "connection refused"
+    except socket.gaierror:
+        status = "name resolution failed"
     except OSError as error:
         status = f"connection failed: {error}"
 
@@ -40,4 +46,5 @@ def check_tcp_connectivity(
         "port": port,
         "reachable": False,
         "status": status,
+        "response_time_ms": round((time.monotonic() - started) * 1000, 1),
     }

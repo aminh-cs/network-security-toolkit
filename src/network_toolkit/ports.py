@@ -1,11 +1,9 @@
+from .validation import validate_port
+
+
 def get_port_information(port: int) -> dict:
-    """Return basic information about a network port."""
-
-    if not isinstance(port, int):
-        raise TypeError("port must be an integer")
-
-    if not 0 <= port <= 65535:
-        raise ValueError("port must be between 0 and 65535")
+    """Return the IANA range category for a port number."""
+    port = validate_port(port, allow_zero=True)
 
     if port <= 1023:
         category = "well-known"

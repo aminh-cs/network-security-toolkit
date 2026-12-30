@@ -51,3 +51,7 @@ def test_port_above_maximum():
 def test_non_integer_port():
     with pytest.raises(TypeError):
         get_port_information("443")
+
+def test_boolean_port_rejected():
+    with pytest.raises(TypeError):
+        get_port_information(True)

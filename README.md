@@ -2,107 +2,84 @@
 
 [![Tests](https://github.com/aminh-cs/network-security-toolkit/actions/workflows/tests.yml/badge.svg)](https://github.com/aminh-cs/network-security-toolkit/actions/workflows/tests.yml)
 
-A Python command-line toolkit for IP address analysis, subnet calculations, port classification, and TCP connectivity testing.
+A Python command-line tool for everyday network diagnostics: classify an IP address or subnet, check whether a TCP port answers, look up DNS records, inspect a TLS certificate, or run all three checks against a hostname at once.
 
-Built as a practical project to strengthen my understanding of computer networking, Python, and network security fundamentals.
+It started as a fundamentals project (IP analysis, subnet math, port ranges). The DNS and TLS commands came later, after I kept reaching for `dig` and `openssl s_client` while troubleshooting and wanted one small tool that answers the common questions and can be scripted.
 
-## Features
+## Commands
 
-- **IP analysis:** Identify IP version, private/global status, loopback status, and multicast status.
-- **Subnet analysis:** Calculate network address, broadcast address, netmask, prefix length, and address count.
-- **Port classification:** Classify port numbers into well-known, registered, and dynamic/private ranges.
-- **TCP connectivity checks:** Attempt a TCP connection to a specified host and port, with configurable timeout handling.
-- **Input validation:** Handle invalid addresses, subnet definitions, port numbers, and timeouts.
-- **Automated tests:** Unit and CLI tests using `pytest`, including mocked socket connections.
+| Command | What it does |
+|---|---|
+| `ip` | Classify an IPv4/IPv6 address: private, global, loopback, link-local, multicast, reserved, and more |
+| `subnet` | Network address, broadcast (IPv4), netmask, prefix length, address count |
+| `port` | Classify a port number into its IANA range |
+| `check` | Try one TCP connection to a host and port |
+| `dns` | Look up A, AAAA, CNAME, MX, TXT and NS records, with TTLs |
+| `tls` | Inspect a TLS certificate: issuer, names, expiry, hostname match |
+| `diagnose` | DNS + TCP + TLS for one hostname, with a healthy/problems verdict |
 
-## Requirements
-
-- Python 3.11 or newer
-- Git
-- `pytest` for running tests
+Every command accepts `--json`. Exit codes are meant for scripts: `0` means success (for `check`, `dns`, `tls` and `diagnose`, that the target looks healthy), `1` means the check ran and found a problem, `2` means the arguments were invalid.
 
 ## Installation
 
-Clone the repository and enter the project directory:
+Requires Python 3.11 or newer. The only runtime dependency is [dnspython](https://www.dnspython.org/), used for DNS record types the standard library cannot query.
 
 ```bash
 git clone https://github.com/aminh-cs/network-security-toolkit.git
 cd network-security-toolkit
-```
-
-Create and activate a virtual environment.
-
-**Windows PowerShell:**
-
-```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
 ```
 
-Install the project in editable mode:
+Activate the virtual environment (`.venv\Scripts\Activate.ps1` on Windows PowerShell, `source .venv/bin/activate` on Linux/macOS), then:
 
-```powershell
-python -m pip install -e . --no-build-isolation
+```bash
+python -m pip install .
 ```
 
-If you plan to run the tests, install the test dependency:
-
-```powershell
-python -m pip install pytest
-```
+That installs a `network-toolkit` command. `python -m network_toolkit` works too.
 
 ## Usage
 
-Run commands from the project directory with the virtual environment activated.
+### Classify an IP address
 
-### Analyze an IP address
-
-```powershell
-python -m network_toolkit ip 192.168.1.10
+```bash
+network-toolkit ip 127.0.0.1
 ```
-
-Example output:
 
 ```text
-address: 192.168.1.10
+address: 127.0.0.1
 version: 4
+scope: loopback
 is_private: True
 is_global: False
-is_loopback: False
+is_loopback: True
+is_link_local: False
 is_multicast: False
+is_reserved: False
+is_unspecified: False
 ```
+
+The `scope` line is the one to read. Python's `ipaddress` module follows the IANA special-purpose registries, so its `is_private` is also true for loopback, link-local and documentation ranges. The scope names what the address actually is: `private (RFC 1918)`, `shared (carrier-grade NAT)`, `unique local (ULA)`, `documentation`, and so on.
 
 ### Analyze a subnet
 
-```powershell
-python -m network_toolkit subnet 192.168.1.0/24
+```bash
+network-toolkit subnet 192.168.1.0/24
+network-toolkit subnet 2001:db8::/64
 ```
 
-Example output:
-
-```text
-network: 192.168.1.0
-broadcast: 192.168.1.255
-netmask: 255.255.255.0
-prefix_length: 24
-num_addresses: 256
-version: 4
-```
+IPv6 has no broadcast address, so the IPv6 output says `broadcast: none` instead of printing the last address in the range under that name.
 
 ### Classify a port
 
-```powershell
-python -m network_toolkit port 443
+```bash
+network-toolkit port 443
 ```
-
-Example output:
 
 ```text
 port: 443
 category: well-known
 ```
-
-Port categories follow these numeric ranges:
 
 | Range | Category |
 |---|---|
@@ -112,21 +89,133 @@ Port categories follow these numeric ranges:
 
 ### Check TCP connectivity
 
-```powershell
-python -m network_toolkit check 127.0.0.1 443 --timeout 3
+```bash
+network-toolkit check example.com 443 --timeout 3
 ```
 
-The command reports the host, port, whether a TCP connection was established, and the result status.
+The result reports whether the connection succeeded, why it failed if it did not (refused, timeout, name resolution), and how long it took. A timeout does not prove a port is closed; a firewall dropping packets looks the same from here. The exit code is `1` when the host is unreachable.
 
-A timeout means a connection was not established within the configured time. It does not, by itself, prove that a port is closed.
+### Look up DNS records
+
+```bash
+network-toolkit dns example.com
+network-toolkit dns example.com --type MX --type TXT
+network-toolkit dns example.com --resolver 1.1.1.1
+```
+
+All six record types are queried by default; `--type` narrows it down and can be repeated. `--resolver` takes a DNS server IP, optionally with a port (`127.0.0.1:5353`, `[::1]:5353`), and `--tcp` sends the queries over TCP for networks that block UDP DNS. A record type with no records is reported as such; a name that does not exist is an error.
+
+Example output, captured against a local test DNS server:
+
+```text
+$ network-toolkit dns example.local --resolver 127.0.0.1:15353 --tcp
+hostname: example.local
+resolver: 127.0.0.1:15353
+transport: tcp
+records:
+  A:
+    ttl: 300
+    values:
+      - 192.0.2.10
+      - 192.0.2.11
+  AAAA:
+    ttl: 300
+    values:
+      - 2001:db8::10
+  CNAME:
+    error: no CNAME records
+  MX:
+    ttl: 3600
+    values:
+      - 10 mail.example.local
+  TXT:
+    ttl: 600
+    values:
+      - v=spf1 -all
+  NS:
+    ttl: 86400
+    values:
+      - ns1.example.local
+found: True
+```
+
+### Inspect a TLS certificate
+
+```bash
+network-toolkit tls example.com
+network-toolkit tls mail.example.com --port 993
+```
+
+The check connects with full certificate verification first. If verification fails, it reconnects without verification so the certificate can still be shown and the failure explained, and the output says plainly that verification failed. Warnings cover expired certificates, certificates expiring within 30 days, hostname mismatches, and self-signed certificates.
+
+Example output, captured against a local test server with a self-signed certificate:
+
+```text
+$ network-toolkit tls localhost --port 18443
+host: localhost
+port: 18443
+protocol: TLSv1.3
+cipher: TLS_AES_256_GCM_SHA384
+verified: False
+verification_error: self-signed certificate
+subject:
+  commonName: localhost
+  organizationName: Local Test
+issuer:
+  commonName: localhost
+  organizationName: Local Test
+san_dns:
+  - localhost
+not_before: 2026-12-30T16:42:18+00:00
+not_after: 2027-01-09T16:42:18+00:00
+days_remaining: 9
+hostname_matches: True
+self_signed: True
+warnings:
+  - certificate verification failed: self-signed certificate
+  - certificate expires in 9 day(s)
+  - certificate is self-signed (subject equals issuer)
+ok: False
+```
+
+### Diagnose a hostname
+
+```bash
+network-toolkit diagnose example.com
+network-toolkit diagnose example.com --no-tls --port 22
+```
+
+Runs the DNS (A/AAAA), TCP and TLS checks and ends with `healthy: True/False` plus a `problems` list in plain language. One section failing does not hide the others. `--no-tls` skips the certificate check for services that do not speak TLS.
+
+### JSON output
+
+```bash
+network-toolkit ip 8.8.8.8 --json
+```
+
+```json
+{
+  "address": "8.8.8.8",
+  "version": 4,
+  "scope": "global",
+  "is_private": false,
+  "is_global": true,
+  "is_loopback": false,
+  "is_link_local": false,
+  "is_multicast": false,
+  "is_reserved": false,
+  "is_unspecified": false
+}
+```
 
 ## Run the tests
 
-```powershell
+```bash
+python -m pip install -e ".[dev]"
 python -m pytest -v
 ```
 
-The current test suite contains 31 tests covering IP analysis, subnet calculations, port classification, TCP connectivity behavior, input validation, and CLI commands.
+120 tests. None of them touch the network: the DNS resolver and the TLS connection are mocked, and certificate analysis is tested as a pure function with a pinned clock. They cover NXDOMAIN, DNS timeouts, expired and expiring certificates, hostname mismatches including wildcards, invalid timeouts such as `--timeout inf`, exit codes, and the JSON shape.
 
 ## Project structure
 
@@ -138,16 +227,14 @@ network-security-toolkit/
 │       ├── __main__.py
 │       ├── cli.py
 │       ├── connectivity.py
+│       ├── diagnose.py
+│       ├── dns_lookup.py
 │       ├── ip_utils.py
 │       ├── ports.py
-│       └── subnet.py
+│       ├── subnet.py
+│       ├── tls_check.py
+│       └── validation.py
 ├── tests/
-│   ├── test_cli.py
-│   ├── test_connectivity.py
-│   ├── test_ip_utils.py
-│   ├── test_ports.py
-│   └── test_subnet.py
-├── .gitignore
 ├── pyproject.toml
 ├── README.md
 └── requirements.txt
@@ -155,17 +242,12 @@ network-security-toolkit/
 
 ## Limitations
 
-- TCP connectivity results depend on network conditions, firewalls, routing, and the target service.
-- A successful connection does not establish that a service is secure.
-- Port classification is based on numeric ranges, not on whether a particular service is actually running.
-- Automated connectivity tests use mocked sockets; they do not constitute an end-to-end network test.
-
-## Future improvements
-
-- Add structured logging and more detailed error reporting.
-- Add JSON output for integration with other tools.
-- Expand network monitoring and traffic-analysis capabilities.
-- Add further tests for edge cases and command-line behavior.
+- DNS answers come from one resolver's point of view. There is no DNSSEC validation, and no reverse (PTR) lookups.
+- TLS revocation is not checked: no OCSP, no CRL. A revoked certificate that is otherwise valid will pass.
+- Certificate fields come from the standard library's parsed view, which has no serial number, fingerprint or signature algorithm, so the tool does not report them.
+- Self-signed detection is the subject-equals-issuer heuristic. It catches the common case, not every hand-rolled chain.
+- `check` makes one TCP connection attempt. It is a reachability probe, not a port scanner, and a single result says little about a filtered network.
+- Port classification is by numeric range only. It says nothing about what is actually listening.
 
 ## Author
 

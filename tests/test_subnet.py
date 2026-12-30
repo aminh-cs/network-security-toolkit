@@ -25,3 +25,8 @@ def test_ipv6_subnet():
     assert result["network"] == "2001:db8::"
     assert result["prefix_length"] == 64
     assert result["version"] == 6
+
+def test_ipv6_subnet_has_no_broadcast():
+    result = get_subnet_information("2001:db8::/64")
+    assert result["broadcast"] is None
+    assert result["cidr"] == "2001:db8::/64"

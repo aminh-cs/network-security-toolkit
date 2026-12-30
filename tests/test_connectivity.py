@@ -58,3 +58,19 @@ def test_empty_host():
 def test_invalid_timeout():
     with pytest.raises(ValueError):
         check_tcp_connectivity("127.0.0.1", 443, timeout=0)
+
+@pytest.mark.parametrize("timeout", [float("inf"), float("-inf"), float("nan"), -1])
+def test_non_finite_or_negative_timeout(timeout):
+    with pytest.raises(ValueError):
+        check_tcp_connectivity("127.0.0.1", 443, timeout=timeout)
+
+
+def test_name_resolution_failure_status():
+    with patch(
+        "network_toolkit.connectivity.socket.create_connection",
+        side_effect=socket.gaierror,
+    ):
+        result = check_tcp_connectivity("nope.invalid", 443)
+
+    assert result["reachable"] is False
+    assert result["status"] == "name resolution failed"
